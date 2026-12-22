@@ -1,0 +1,77 @@
+# Client File Onboarding
+
+Clients send the same data in different shapes: other headers, other languages, other date orders. This project maps each
+file to one member schema, asks a person only about the columns that are unclear, and loads every file once or not at all.
+
+> **All data is synthetic.** The demo accepts only its bundled files, so nobody can send it real records.
+
+```mermaid
+flowchart LR
+    A[Client file] --> B[Store<br/>SHA-256 per client]
+    B --> Q[Broker<br/>at least once]
+    Q --> C[Profile and map columns]
+    C -- unclear or first file --> D[Person reviews]
+    C -- layout already approved --> E
+    D --> M[(Approved columns)]
+    M --> C
+    D --> E[Load in one transaction]
+    E --> F[(Members)]
+    E --> G[(Quarantined rows)]
+    E -- 4 failed attempts --> H[Dead letter]
+    H -- replay --> E
+```
+
+## Try it
+
+Needs [uv](https://docs.astral.sh/uv/). There is nothing else to install: Postgres comes as a Python package.
+
+```bash
+make serve   # http://localhost:8010
+make all     # lint, tests and evals
+```
+
+1. Send `clinic_a_january.csv` and approve it. 96 rows load and 4 are quarantined, each with a reason.
+2. Send February. One column was renamed and one was added, so only those two need a decision.
+3. Send March. The layout is already approved, so it loads without a person.
+4. Choose "Fail every attempt", send another clinic and approve it. After four attempts it is a dead letter with no
+   partial rows. Replay it and it loads.
+
+## Mapping results
+
+The costly mistake is a wrong column that nobody was asked about, so the evals count those first.
+
+| 10 layouts, 86 columns | Count |
+|---|---|
+| Accepted without review | 60 |
+| **Accepted but wrong** | **0** |
+| Sent to review | 26 |
+| Sent to review with the right suggestion | 16 |
+
+The layouts include Spanish and Portuguese headers, abbreviations, and decoys such as a broker's email next to the
+member's. The [expected mappings](evals/layouts.py) were committed before the mapper existed. The first run exposed two
+defects: the generator produced emails with spaces, and ISO dates passed as phone numbers. Both were fixed without
+changing the expected mappings. The layouts and the mapper have the same author, so these numbers do not predict results
+on a real client's files. CI fails if any column is accepted but wrong.
+
+## Design decisions
+
+- **A column skips review only if** its header is a known name, its values fit, and no other column claims the same
+  target. The first file from a client always waits for approval.
+- **Ambiguous dates are never guessed.** If every date in a column is valid both as `MM/DD` and as `DD/MM`, a person
+  chooses.
+- **Approvals are remembered per client**, and checked again on each file. If a known column changes its date format, it
+  goes back to review.
+- **Idempotent steps.** Each step locks the file row and commits the data with the new status. A test sends 16 extra
+  deliveries of one file in parallel, and it loads once.
+- **Bad rows do not block good ones.** They are quarantined with a row number and reasons.
+- **The model is optional and cannot approve anything.** With `GEMINI_API_KEY` set, Gemini suggests targets for columns
+  under review. It receives headers and value statistics, never cell values. If it fails, the rule suggestions stay.
+
+## Limits
+
+- The broker runs in memory, so queued messages are lost on restart. A deployment needs a durable queue behind the same
+  `publish` interface.
+- Gemini suggestions are tested against a fake server only. Their accuracy has not been measured;
+  `uv run python -m evals.run --model` does that with a key.
+- If two files describe the same member, the last one loaded wins, even if it is older.
+- CSV only, up to 1 MB and 5,000 rows.

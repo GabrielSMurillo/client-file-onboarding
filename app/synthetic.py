@@ -24,7 +24,9 @@ def value(kind: str, person: dict) -> str:
         "sex_word": {"F": "Female", "M": "Male"}[person["sex"]],
         "sex_es": {"F": "Femenino", "M": "Masculino"}[person["sex"]],
         "sex_code": person["sex"],
-        "email": f"{person['first']}.{person['last']}{person['n']}@example.com".lower(),
+        "email": f"{person['first']}.{person['last']}{person['n']}@example.com".lower().replace(
+            " ", ""
+        ),
         "phone": f"(555) 01{person['n'] % 10}-{1000 + person['n']}",
         "plan": person["plan"],
         "note": "renewal" if person["n"] % 7 == 0 else "",

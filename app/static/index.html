@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Client File Onboarding</title>
+<meta name="description" content="Send a messy client file, review only the unclear columns, and watch it load exactly once.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%230b5c55'/><path d='M4 5h8M4 8h8M4 11h4' stroke='white' stroke-width='1.6'/></svg>">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Client File Onboarding</h1>
+    <p>Send a messy client file. Review only the columns that are unclear. Each file loads once, or not at all.</p>
+  </div>
+  <a href="https://github.com/GabrielSMurillo">Gabriel Murillo</a>
+</header>
+<main>
+  <aside>
+    <section aria-labelledby="send">
+      <h2 id="send">Send a file</h2>
+      <label class="failure">Database failure
+        <select id="failure">
+          <option value="0">None</option>
+          <option value="2">Fail twice, then recover</option>
+          <option value="4">Fail every attempt</option>
+        </select>
+      </label>
+      <ul id="samples"></ul>
+    </section>
+    <section aria-labelledby="inbox">
+      <h2 id="inbox">Received <span id="members"></span></h2>
+      <ul id="files"></ul>
+      <button id="reset" class="quiet" hidden>Start over</button>
+    </section>
+  </aside>
+  <article id="detail" aria-live="polite"></article>
+</main>
+<footer>All records are synthetic. Your workspace is private to this browser and is deleted after a day.</footer>
+<div id="notice" role="status"></div>
+</body>
+</html>
