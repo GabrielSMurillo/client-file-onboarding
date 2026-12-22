@@ -1,0 +1,28 @@
+[project]
+name = "client-file-onboarding"
+version = "0.1.0"
+description = "Event-driven onboarding of messy client files, with reviewed column mappings"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "fastapi",
+    "httpx",
+    "psycopg[binary,pool]",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = ["pgserver", "pytest", "ruff"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
