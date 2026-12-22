@@ -17,11 +17,20 @@
   </div>
   <a href="https://github.com/GabrielSMurillo">Gabriel Murillo</a>
 </header>
+<section id="tour" aria-label="Guided tour" aria-live="polite" hidden></section>
+<nav aria-label="Point of view">
+  <span>See it as</span>
+  <button data-view="business">Business</button>
+  <button data-view="operations">Operations</button>
+  <button data-view="engineering">Engineering</button>
+  <button id="tour-open" class="quiet" hidden>Show the tour</button>
+</nav>
 <main>
   <aside>
     <section aria-labelledby="send">
       <h2 id="send">Send a file</h2>
-      <label class="failure">Database failure
+      <button id="build" class="wide">Build your own messy file</button>
+      <label class="failure">Simulate a database failure
         <select id="failure">
           <option value="0">None</option>
           <option value="2">Fail twice, then recover</option>
@@ -36,7 +45,7 @@
       <button id="reset" class="quiet" hidden>Start over</button>
     </section>
   </aside>
-  <article id="detail" aria-live="polite"></article>
+  <article id="detail"></article>
 </main>
 <footer>All records are synthetic. Your workspace is private to this browser and is deleted after a day.</footer>
 <div id="notice" role="status"></div>

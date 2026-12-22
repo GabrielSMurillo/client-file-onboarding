@@ -88,6 +88,8 @@ class Pipeline:
             file = self._lock(db, file_id)
             if file and file["status"] == "received":
                 self._propose(db, file)
+            elif file and file["status"] == "loaded":
+                _event(db, file_id, "redelivery_ignored", "Already loaded. Nothing changed.")
         try:
             with self.pool.connection() as db:
                 file = self._lock(db, file_id)
@@ -113,7 +115,10 @@ class Pipeline:
                 key,
             )
         }
-        columns = model.suggest(mapping.propose(headers, rows, memory))
+        columns = [
+            column | {"asked": column["review"]}
+            for column in model.suggest(mapping.propose(headers, rows, memory))
+        ]
         pending = sum(c["review"] for c in columns)
         # The first file from a client always waits for a person, even when every column is clear.
         automatic = bool(memory) and not pending and not mapping.problems(columns)
@@ -231,14 +236,31 @@ class Pipeline:
     def overview(self, workspace: str) -> dict:
         with self.pool.connection() as db:
             files = db.execute(
-                """SELECT id, client, name, status, rows_loaded, rows_quarantined
+                """SELECT id, client, name, status, rows_loaded, rows_quarantined, columns
                 FROM files WHERE workspace = %s ORDER BY created_at DESC, id""",
                 (workspace,),
             ).fetchall()
             members = db.execute(
                 "SELECT count(*) AS n FROM members WHERE workspace = %s", (workspace,)
             ).fetchone()["n"]
-        return {"files": files, "members": members}
+        loaded = [f for f in files if f["status"] == "loaded"]
+        columns = [c for f in loaded for c in f["columns"]]
+        for file in files:
+            del file["columns"]
+        return {
+            "files": files,
+            "members": members,
+            "totals": {
+                "files_loaded": len(loaded),
+                "rows_held": sum(f["rows_quarantined"] for f in loaded),
+                "columns": len(columns),
+                "columns_asked": sum(c["asked"] for c in columns),
+            },
+        }
+
+    def check_loaded(self, workspace: str, file_id: str) -> None:
+        if self.detail(workspace, file_id)["status"] != "loaded":
+            raise Rejected("Only a loaded file can be delivered again.")
 
     def detail(self, workspace: str, file_id: str) -> dict:
         with self.pool.connection() as db:

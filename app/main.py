@@ -4,7 +4,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from app import mapping, model
 from app.broker import MAX_ATTEMPTS, LocalBroker
 from app.pipeline import Pipeline, Rejected
-from app.samples import SAMPLES
+from app.samples import SAMPLES, build
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -47,8 +47,22 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 Workspace = Annotated[UUID, Header(alias="X-Workspace")]
 
 
+class Recipe(BaseModel):
+    headers: Literal["english", "spanish", "abbreviated", "meaningless"] = "english"
+    dates: Literal["month_first", "day_first", "year_first", "ambiguous"] = "month_first"
+    problems: set[Literal["impossible_date", "missing_id", "repeated_id", "broken_email"]] = set()
+    extra_column: bool = False
+    month: int = Field(1, ge=1, le=12)
+
+    def file(self) -> dict:
+        return build(**self.model_dump() | {"problems": sorted(self.problems)})
+
+
 class Submission(BaseModel):
-    sample: str
+    """Either the id of a bundled sample or a recipe for a generated file."""
+
+    sample: str | None = None
+    recipe: Recipe | None = None
     fail_times: int = Field(0, ge=0, le=MAX_ATTEMPTS)
 
 
@@ -95,8 +109,8 @@ def files(request: Request, workspace: Workspace):
 
 @app.post("/api/files", status_code=202)
 def submit(request: Request, workspace: Workspace, body: Submission):
-    # Only bundled samples: a public demo should not receive anyone's real records.
-    sample = SAMPLES.get(body.sample)
+    # No uploads: a public demo should not receive anyone's real records.
+    sample = body.recipe.file() if body.recipe else SAMPLES.get(body.sample)
     if not sample:
         raise HTTPException(404, "Unknown sample.")
     file_id, pending = request.app.state.pipeline.submit(
@@ -105,6 +119,12 @@ def submit(request: Request, workspace: Workspace, body: Submission):
     if pending:
         request.app.state.broker.publish(file_id)
     return {"id": file_id, "accepted": pending}
+
+
+@app.post("/api/preview")
+def preview(recipe: Recipe):
+    lines = recipe.file()["content"].splitlines()
+    return {"lines": lines[:21], "rows": len(lines) - 1}
 
 
 @app.get("/api/files/{file_id}")
@@ -123,5 +143,13 @@ def approve(request: Request, workspace: Workspace, file_id: UUID, body: Approva
 @app.post("/api/files/{file_id}/replay", status_code=202)
 def replay(request: Request, workspace: Workspace, file_id: UUID):
     request.app.state.pipeline.replay(str(workspace), str(file_id))
+    request.app.state.broker.publish(str(file_id))
+    return {"id": str(file_id)}
+
+
+@app.post("/api/files/{file_id}/redeliver", status_code=202)
+def redeliver(request: Request, workspace: Workspace, file_id: UUID):
+    """Deliver the same message again, as an at-least-once queue sometimes does."""
+    request.app.state.pipeline.check_loaded(str(workspace), str(file_id))
     request.app.state.broker.publish(str(file_id))
     return {"id": str(file_id)}

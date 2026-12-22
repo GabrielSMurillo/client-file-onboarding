@@ -2,6 +2,7 @@
 
 import csv
 import io
+from datetime import date
 
 from app.synthetic import people, value
 
@@ -24,6 +25,50 @@ LEGACY = [
     ("BRTH_DT", "birth_ymd"), ("GNDR_CD", "sex_code"), ("PLN_CD", "plan"),
     ("EFF_DT", "start_ymd"), ("TRM_DT", "end_ymd"), ("REC_TYP", "constant"),
 ]  # fmt: skip
+
+
+# The file builder: a visitor picks options, never text, so no real data can come in.
+KINDS = ["member_id", "full_name", "birth", "sex_code", "email", "plan", "start", "end"]
+HEADERS = {
+    "english": "Member ID|Full Name|Date of Birth|Sex|Email|Plan|Start Date|End Date",
+    "spanish": "Nro. Afiliado|Apellidos y Nombres|Fecha de Nacimiento|Sexo|Correo|Plan"
+    "|Vigencia Desde|Vigencia Hasta",
+    "abbreviated": "MBR_NO|NAME|BRTH_DT|GNDR_CD|EMAIL|PLN_CD|EFF_DT|TRM_DT",
+    "meaningless": "Col 1|Col 2|Col 3|Col 4|Col 5|Col 6|Col 7|Col 8",
+}
+DATES = {"month_first": "mdy", "day_first": "dmy", "year_first": "iso", "ambiguous": "mdy"}
+# Problem name -> (row, column, replacement). None copies the value from the row above.
+PROBLEMS = {
+    "impossible_date": (4, 2, "99/99/1980"),
+    "missing_id": (9, 0, ""),
+    "repeated_id": (14, 0, None),
+    "broken_email": (19, 4, "not-an-email"),
+}
+
+
+def build(headers: str, dates: str, problems: list[str], extra_column: bool, month: int) -> dict:
+    """Create the file a visitor asked for. The same options always give the same file."""
+    columns = [
+        (name, f"{kind}_{DATES[dates]}" if kind in ("birth", "start", "end") else kind)
+        for name, kind in zip(HEADERS[headers].split("|"), KINDS, strict=True)
+    ]
+    if extra_column:
+        columns.append(("Internal Notes", "note"))
+    crowd = people(30 + 5 * month, 9)
+    if dates == "ambiguous":
+        for person in crowd:
+            for key in ("birth", "start", "end"):
+                if person[key]:
+                    person[key] = date(person[key].year, person[key].month, person["n"] % 12 + 1)
+    edits = []
+    for problem in problems:
+        row, column, text = PROBLEMS[problem]
+        edits.append((row, column, crowd[row - 1]["member_id"] if text is None else text))
+    return {
+        "client": "Your client",
+        "name": f"your_client_month_{month}.csv",
+        "content": _csv(columns, crowd, edits=edits),
+    }
 
 
 def _csv(columns, crowd, delimiter=",", edits=()) -> str:

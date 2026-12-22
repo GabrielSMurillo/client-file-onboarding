@@ -3,7 +3,7 @@
 Clients send the same data in different shapes: other headers, other languages, other date orders. This project maps each
 file to one member schema, asks a person only about the columns that are unclear, and loads every file once or not at all.
 
-> **All data is synthetic.** The demo accepts only its bundled files, so nobody can send it real records.
+> **All data is synthetic.** The demo has no upload and no free text, so nobody can send it real records.
 
 ```mermaid
 flowchart LR
@@ -30,11 +30,19 @@ make serve   # http://localhost:8010
 make all     # lint, tests and evals
 ```
 
-1. Send `clinic_a_january.csv` and approve it. 96 rows load and 4 are quarantined, each with a reason.
-2. Send February. One column was renamed and one was added, so only those two need a decision.
-3. Send March. The layout is already approved, so it loads without a person.
-4. Choose "Fail every attempt", send another clinic and approve it. After four attempts it is a dead letter with no
-   partial rows. Replay it and it loads.
+The page opens with a guided tour that needs no technical background: a first file, a layout change, a file that loads
+alone, and a database failure with a replay.
+
+Each file can be read from three points of view. The view is part of the address, so a link can open the right one:
+
+| View | Answers |
+|---|---|
+| `/#business` | How many members are ready? What was held back, and why? |
+| `/#operations` | What does each column mean? Which ones need a decision? Which rows go back to the client? |
+| `/#engineering` | What happened on each attempt? What does a second delivery of the same message do? |
+
+**Build your own messy file** lets a visitor play the client: choose the language of the headers, the date order and the
+mistakes, send month 1, then change something in month 2. The options are fixed lists, so no real data can come in.
 
 ## Mapping results
 

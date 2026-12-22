@@ -1,4 +1,7 @@
+import time
 from concurrent.futures import ThreadPoolExecutor
+
+import pytest
 
 from app.main import app
 
@@ -110,4 +113,63 @@ def test_visitors_cannot_reach_each_other(visitor, other_visitor):
     assert other_visitor.get(path).status_code == 404
     assert other_visitor.approve(file).status_code == 404
     assert other_visitor.post(f"{path}/replay").status_code == 409
-    assert other_visitor.get("/api/files").json() == {"files": [], "members": 0}
+    assert other_visitor.get("/api/files").json()["files"] == []
+
+
+def test_totals_count_only_what_people_were_asked(visitor):
+    visitor.wait(load_january(visitor), "loaded")
+    february = visitor.wait(visitor.send("a-february"), "needs_review")
+    visitor.approve(february)
+    visitor.wait(february["id"], "loaded")
+    assert visitor.get("/api/files").json()["totals"] == {
+        "files_loaded": 2,
+        "rows_held": 4,
+        "columns": 21,
+        "columns_asked": 2,
+    }
+
+
+def test_redelivery_changes_nothing_and_is_recorded(visitor):
+    file_id = load_january(visitor)
+    visitor.wait(file_id, "loaded")
+    assert visitor.post(f"/api/files/{file_id}/redeliver").status_code == 202
+    deadline = time.monotonic() + 5
+    while "redelivery_ignored" not in kinds(visitor.wait(file_id, "loaded")):
+        assert time.monotonic() < deadline
+    assert visitor.members() == 96
+
+
+def build(visitor, **recipe):
+    response = visitor.post("/api/files", {"recipe": recipe})
+    assert response.status_code == 202, response.text
+    return response.json()["id"]
+
+
+@pytest.mark.parametrize("dates", ["month_first", "day_first", "year_first", "ambiguous"])
+@pytest.mark.parametrize("headers", ["english", "spanish", "abbreviated", "meaningless"])
+def test_every_built_file_reaches_review(visitor, headers, dates):
+    file = visitor.wait(build(visitor, headers=headers, dates=dates), "needs_review")
+    asked = [c for c in file["columns"] if c["review"]]
+    if headers == "meaningless":
+        assert len(asked) == len(file["columns"])
+    elif dates == "ambiguous":
+        assert len(asked) == 3
+    else:
+        assert not asked and visitor.approve(file).status_code == 202
+        assert visitor.wait(file["id"], "loaded")["rows_quarantined"] == 0
+
+
+def test_built_problems_are_held_back_and_next_month_runs_alone(visitor):
+    problems = ["impossible_date", "missing_id", "repeated_id", "broken_email"]
+    file = visitor.wait(build(visitor, problems=problems), "needs_review")
+    visitor.approve(file)
+    file = visitor.wait(file["id"], "loaded")
+    assert (file["rows_loaded"], file["rows_quarantined"]) == (31, 4)
+    visitor.wait(build(visitor, month=2), "loaded")
+
+
+def test_changing_the_date_order_later_asks_again(visitor):
+    visitor.approve(visitor.wait(build(visitor), "needs_review"))
+    changed = visitor.wait(build(visitor, month=2, dates="day_first"), "needs_review")
+    asked = [c["header"] for c in changed["columns"] if c["review"]]
+    assert asked == ["Date of Birth", "Start Date", "End Date"]
