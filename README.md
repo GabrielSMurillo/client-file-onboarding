@@ -75,10 +75,28 @@ on a real client's files. CI fails if any column is accepted but wrong.
 - **The model is optional and cannot approve anything.** With `GEMINI_API_KEY` set, Gemini suggests targets for columns
   under review. It receives headers and value statistics, never cell values. If it fails, the rule suggestions stay.
 
+## Demo container
+
+```bash
+docker build -t client-file-onboarding .
+docker run --rm -p 8080:8080 client-file-onboarding    # http://localhost:8080
+uv run python deploy/smoke.py http://localhost:8080    # in another terminal
+```
+
+The image holds the app and a throwaway Postgres, so the public demo needs no paid database. This is a demo setup, not a
+production one:
+
+- **Data does not survive a restart.** Durability is off on purpose, because every record is synthetic.
+- **One instance at most.** The database and the queue live inside it. If either process stops, the container stops too.
+- **CPU stays on between requests**, because retries run there. [`deploy/service.yaml`](deploy/service.yaml) has the Cloud
+  Run settings.
+
+CI builds the image and runs the smoke test on every change: a review, a failed attempt, a load and a second delivery.
+
 ## Limits
 
-- The broker runs in memory, so queued messages are lost on restart. A deployment needs a durable queue behind the same
-  `publish` interface.
+- The broker runs in memory, so queued messages are lost on restart. A production deployment needs a durable queue behind
+  the same `publish` interface.
 - Gemini suggestions are tested against a fake server only. Their accuracy has not been measured;
   `uv run python -m evals.run --model` does that with a key.
 - If two files describe the same member, the last one loaded wins, even if it is older.

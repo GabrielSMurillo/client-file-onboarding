@@ -27,3 +27,20 @@ jobs:
         run: |
           set -o pipefail
           make -s eval | tee -a "$GITHUB_STEP_SUMMARY"
+
+  container:
+    name: Demo container smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: docker build -t demo .
+      - name: Run with the limits of the deployed service
+        run: |
+          docker run -d --name demo --memory 512m --cpus 1 -p 8080:8080 demo
+          curl --silent --fail --retry 30 --retry-delay 1 --retry-all-errors \
+            --output /dev/null http://localhost:8080/api/config
+          uv run python deploy/smoke.py http://localhost:8080
+      - if: failure()
+        run: docker logs demo

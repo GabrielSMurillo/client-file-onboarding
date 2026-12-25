@@ -1,0 +1,7 @@
+*
+!pyproject.toml
+!uv.lock
+!app
+!deploy/postgres.conf
+!deploy/start.sh
+**/__pycache__
