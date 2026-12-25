@@ -16,12 +16,16 @@ def main() -> int:
     if use_model and not model.enabled():
         sys.exit("--model needs GEMINI_API_KEY")
     total = accepted = silent_errors = reviewed = suggested_right = 0
+    failed_calls = from_model = 0
     details = []
     for seed, (name, layout) in enumerate(LAYOUTS.items(), start=1):
         headers, rows = table([(h, kind) for h, kind, _ in layout], 60, seed)
         columns = mapping.propose(headers, rows)
         if use_model:
-            columns = model.suggest(columns)
+            answers = model.ask(columns)
+            failed_calls += answers is None
+            columns = model.apply(columns, answers)
+            from_model += sum(c["origin"] == "model" for c in columns)
         for column, (header, _, truth) in zip(columns, layout, strict=True):
             total += 1
             right = column["target"] == (truth.lstrip("?") if truth else None)
@@ -45,8 +49,13 @@ def main() -> int:
         "sent_to_review": reviewed,
         "review_suggestions_correct": suggested_right,
     }
+    if use_model:
+        result |= {"suggestions_from_model": from_model, "failed_model_calls": failed_calls}
     print(json.dumps(result, indent=2))
     print("\n".join(details))
+    if failed_calls:
+        print("Some model calls failed, so rule suggestions are mixed in. Do not use this score.")
+        return 1
     if not use_model:
         if "--write" in sys.argv:
             RESULTS.write_text(json.dumps(result, indent=2) + "\n")

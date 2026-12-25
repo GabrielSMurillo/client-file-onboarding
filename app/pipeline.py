@@ -113,10 +113,11 @@ class Pipeline:
 
     def handle(self, file_id: str, attempt: int) -> None:
         """Process one delivery. Duplicates find the work done and return."""
+        answers = self._ask_model(file_id) if model.enabled() else None
         with self.pool.connection() as db:
             file = self._lock(db, file_id)
             if file and file["status"] == "received":
-                self._propose(db, file)
+                self._propose(db, file, answers)
             elif file and file["status"] == "loaded":
                 _repeatable_event(
                     db, file_id, "redelivery_ignored", "Already loaded. Nothing changed."
@@ -135,20 +136,33 @@ class Pipeline:
     def _lock(self, db: Connection, file_id: str) -> dict | None:
         return db.execute("SELECT * FROM files WHERE id = %s FOR UPDATE", (file_id,)).fetchone()
 
-    def _propose(self, db: Connection, file: dict) -> None:
-        headers, rows = parse(file["content"])
-        key = (file["workspace"], file["client"])
-        memory = {
+    def _ask_model(self, file_id: str) -> dict[int, str] | None:
+        """Ask while no connection is open: a slow answer must not hold a lock or a connection."""
+        with self.pool.connection() as db:
+            file = db.execute("SELECT * FROM files WHERE id = %s", (file_id,)).fetchone()
+            if not file or file["status"] != "received":
+                return None
+            memory = self._memory(db, file)
+        return model.ask(mapping.propose(*parse(file["content"]), memory))
+
+    def _memory(self, db: Connection, file: dict) -> dict[str, dict]:
+        """Columns that a person approved in earlier files from this client."""
+        return {
             r["header"]: {"target": r["target"], "date_format": r["date_format"]}
             for r in db.execute(
                 """SELECT header, target, date_format FROM client_columns
                 WHERE workspace = %s AND client = %s""",
-                key,
+                (file["workspace"], file["client"]),
             )
         }
+
+    def _propose(self, db: Connection, file: dict, answers: dict[int, str] | None) -> None:
+        headers, rows = parse(file["content"])
+        # Read the approvals again: a person may have changed them while the model was answering.
+        memory = self._memory(db, file)
         columns = [
             column | {"asked": column["review"]}
-            for column in model.suggest(mapping.propose(headers, rows, memory))
+            for column in model.apply(mapping.propose(headers, rows, memory), answers)
         ]
         pending = sum(c["review"] for c in columns)
         # The first file from a client always waits for a person, even when every column is clear.

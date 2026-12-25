@@ -44,16 +44,21 @@ def test_malformed_files_are_rejected(content):
         parse(content)
 
 
-def ask_model(monkeypatch, columns, reply):
+def ask_model(monkeypatch, columns, *replies):
+    """Ask a fake server that gives one reply per request. An exception is a lost request."""
     monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setattr(model, "RETRY_WAIT_SECONDS", 0)
     sent = []
 
     def respond(request):
         sent.append(request.content.decode())
+        reply = replies[len(sent) - 1]
+        if isinstance(reply, Exception):
+            raise reply
         return reply
 
     client = httpx.Client(transport=httpx.MockTransport(respond))
-    return model.suggest(columns, client), sent
+    return model.ask(columns, client), sent
 
 
 def answer(items):
@@ -61,21 +66,48 @@ def answer(items):
     return httpx.Response(200, json={"candidates": [{"content": {"parts": [part]}}]})
 
 
+PLAN = [{"number": 0, "target": "plan_code"}]
+
+
 def test_model_only_prefills_the_review_and_never_sees_values(monkeypatch):
     columns = [column(["gold", "silver"], "Tier")]
-    reply = answer([{"number": 0, "target": "plan_code"}])
-    result, sent = ask_model(monkeypatch, columns, reply)
+    answers, sent = ask_model(monkeypatch, columns, answer(PLAN))
+    result = model.apply(columns, answers)
     assert result[0]["target"] == "plan_code" and result[0]["origin"] == "model"
     assert result[0]["review"]
     assert "gold" not in sent[0]
 
 
+def test_model_cannot_change_a_column_that_needs_no_review():
+    columns = [column(["A1", "A2"], "Member ID")]
+    assert not columns[0]["review"]
+    assert model.apply(columns, {0: "none"}) == columns
+
+
 def test_model_answer_that_does_not_fit_the_values_is_dropped(monkeypatch):
     columns = [column(["gold", "silver"], "Tier")]
     reply = answer([{"number": 0, "target": "birth_date"}])
-    assert ask_model(monkeypatch, columns, reply)[0] == columns
+    assert model.apply(columns, ask_model(monkeypatch, columns, reply)[0]) == columns
 
 
-def test_model_failure_keeps_the_rule_suggestions(monkeypatch):
+@pytest.mark.parametrize("first", [httpx.Response(429), httpx.ConnectTimeout("slow")])
+def test_a_busy_model_is_asked_once_more(monkeypatch, first):
+    columns = [column(["gold", "silver"], "Tier")]
+    answers, sent = ask_model(monkeypatch, columns, first, answer(PLAN))
+    assert answers == {0: "plan_code"} and len(sent) == 2
+
+
+@pytest.mark.parametrize(
+    ("replies", "requests"),
+    [
+        ([httpx.Response(503), httpx.Response(503)], 2),
+        ([httpx.ReadTimeout("slow"), httpx.ReadTimeout("slow")], 2),
+        ([httpx.Response(400)], 1),
+        ([httpx.Response(200, json={"candidates": []})], 1),
+    ],
+)
+def test_model_failure_is_reported_and_keeps_the_rule_suggestions(monkeypatch, replies, requests):
     columns = [column(["a@example.com", "b@example.com"], "Contact")]
-    assert ask_model(monkeypatch, columns, httpx.Response(503))[0] == columns
+    answers, sent = ask_model(monkeypatch, columns, *replies)
+    assert answers is None and len(sent) == requests
+    assert model.apply(columns, answers) == columns
