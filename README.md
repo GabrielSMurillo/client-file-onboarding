@@ -66,6 +66,24 @@ defects: the generator produced emails with spaces, and ISO dates passed as phon
 changing the expected mappings. The layouts and the mapper have the same author, so these numbers do not predict results
 on a real client's files. CI fails if any column is accepted but wrong.
 
+### With the optional Gemini suggestions
+
+Measured on 2026-12-24 with `gemini-3.5-flash-lite` at temperature 0, on the same 26 columns under review:
+
+| Right suggestion | Count |
+|---|---|
+| Rules alone | 16 of 26 |
+| With Gemini | 24 of 26 |
+
+- **Better: 10 columns.** Five had no suggestion from the rules (`Number`, `Tier`, `ID`, `Date 1`, `Date 2`). Five were
+  decoys that the rules mapped to the member, such as `Broker Email` and `Subscriber DOB`.
+- **Worse: 2 columns.** In the layout with abbreviated headers, `SUBSC_FNM` and `SUBSC_LNM` are the member's names. The
+  rules suggest them correctly, and Gemini answers "none". The prompt gives a subscriber as an example of another person,
+  which is a likely cause. The prompt was not changed after seeing this, because that would tune it to the test.
+- **Unchanged:** the 60 columns accepted without review. The model is not asked about them.
+
+Four runs gave the same count. They repeat the same 10 small layouts, so they show stable answers, not wider accuracy.
+
 ## Design decisions
 
 - **A column skips review only if** its header is a known name, its values fit, and no other column claims the same
@@ -112,7 +130,10 @@ walks one file through it on every change.
 
 - Pub/Sub counts attempts approximately, so a file can get a few more than five before it is set aside.
 - The rate limit lives in memory. It is exact only because the service runs one instance.
-- Gemini suggestions are tested against a fake server only. Their accuracy has not been measured;
-  `uv run python -m evals.run --model` does that with a key.
+- Gemini suggestions are off in the live demo. Their accuracy is measured only on the 10 synthetic layouts above;
+  `uv run python -m evals.run --model` repeats that with a key. CI does not run it.
+- A failed Gemini call is not retried, and the rule suggestions stay. The eval still labels those as the model's, so check its
+  output for "Model suggestion failed". On the free tier, 8 of 32 requests sent four at a time were refused: seven for quota
+  and one because the model was busy.
 - If two files describe the same member, the last one loaded wins, even if it is older.
 - CSV only, up to 1 MB and 5,000 rows.
