@@ -3,6 +3,8 @@
 Clients send the same data in different shapes: other headers, other languages, other date orders. This project maps each
 file to one member schema, asks a person only about the columns that are unclear, and loads every file once or not at all.
 
+**[Open the live demo](https://client-file-onboarding-73e3x5mexq-uc.a.run.app)**. It runs on Cloud Run and starts empty after a quiet period.
+
 > **All data is synthetic.** The demo has no upload and no free text, so nobody can send it real records.
 
 ```mermaid
@@ -21,7 +23,7 @@ flowchart LR
     H -- replay --> E
 ```
 
-## Try it
+## Run it locally
 
 Needs [uv](https://docs.astral.sh/uv/). There is nothing else to install: Postgres comes as a Python package.
 
