@@ -47,9 +47,10 @@ resource "google_cloud_run_v2_service" "app" {
   name                = local.app
   location            = var.region
   ingress             = "INGRESS_TRAFFIC_ALL"
-  deletion_protection = false
+  deletion_protection = true
 
   template {
+    labels                           = local.labels
     service_account                  = google_service_account.runtime.email
     timeout                          = "60s"
     max_instance_request_concurrency = 40

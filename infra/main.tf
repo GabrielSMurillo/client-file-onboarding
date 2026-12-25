@@ -18,15 +18,12 @@ provider "google" {
   project = var.project_id
   region  = var.region
 
-  default_labels = {
-    app   = local.app
-    env   = "prod"
-    owner = "gabriel"
-  }
+  default_labels = local.labels
 }
 
 locals {
-  app = "client-file-onboarding"
+  app    = "client-file-onboarding"
+  labels = { app = local.app, env = "prod", owner = "gabriel" }
   # Any fixed string works as the audience. A name avoids depending on the service URL.
   push_audience = "${local.app}-push"
 }
