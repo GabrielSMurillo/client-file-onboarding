@@ -97,6 +97,7 @@ Four runs gave the same count. They repeat the same 10 small layouts, so they sh
 - **Bad rows do not block good ones.** They are quarantined with a row number and reasons.
 - **The model is optional and cannot approve anything.** With `GEMINI_API_KEY` set, Gemini suggests targets for columns
   under review. It receives headers and value statistics, never cell values. If it fails, the rule suggestions stay.
+  The app holds no database connection while it waits for the answer.
 
 ## Deployment
 
@@ -132,8 +133,7 @@ walks one file through it on every change.
 - The rate limit lives in memory. It is exact only because the service runs one instance.
 - Gemini suggestions are off in the live demo. Their accuracy is measured only on the 10 synthetic layouts above;
   `uv run python -m evals.run --model` repeats that with a key. CI does not run it.
-- A failed Gemini call is not retried, and the rule suggestions stay. The eval still labels those as the model's, so check its
-  output for "Model suggestion failed". On the free tier, 8 of 32 requests sent four at a time were refused: seven for quota
-  and one because the model was busy.
+- A refused or lost Gemini call is tried once more after two seconds, then the rule suggestions stay. That does not outlast a
+  used-up quota: on the free tier, 8 of 32 requests sent four at a time were refused, seven of them for quota.
 - If two files describe the same member, the last one loaded wins, even if it is older.
 - CSV only, up to 1 MB and 5,000 rows.
