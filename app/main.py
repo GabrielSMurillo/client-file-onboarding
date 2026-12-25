@@ -33,7 +33,8 @@ async def lifespan(app: FastAPI):
         url,
         min_size=1,
         max_size=8,
-        kwargs={"row_factory": dict_row},
+        # Hosted poolers share connections between clients, which breaks prepared statements.
+        kwargs={"row_factory": dict_row, "prepare_threshold": None},
         check=ConnectionPool.check_connection,
     ) as pool:
         with pool.connection() as db:
