@@ -14,8 +14,9 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
-from app import mapping, model
-from app.broker import MAX_ATTEMPTS, LocalBroker
+from app import mapping, model, push
+from app.broker import MAX_ATTEMPTS, LocalBroker, PubSubBroker
+from app.limits import WINDOW_SECONDS, RateLimiter, visitor_address
 from app.pipeline import Pipeline, Rejected
 from app.samples import SAMPLES, build
 
@@ -27,21 +28,41 @@ STATIC = Path(__file__).parent / "static"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     url = os.environ["DATABASE_URL"]
-    with ConnectionPool(url, max_size=8, kwargs={"row_factory": dict_row}) as pool:
+    # The check replaces connections that a hosted database closed while it was suspended.
+    with ConnectionPool(
+        url,
+        min_size=1,
+        max_size=8,
+        # Hosted poolers share connections between clients, which breaks prepared statements.
+        kwargs={"row_factory": dict_row, "prepare_threshold": None},
+        check=ConnectionPool.check_connection,
+    ) as pool:
         with pool.connection() as db:
             db.execute((Path(__file__).parent / "schema.sql").read_text())
         app.state.pipeline = Pipeline(pool)
-        app.state.broker = LocalBroker(
-            app.state.pipeline.handle,
-            app.state.pipeline.dead_letter,
-            base_delay=float(os.getenv("RETRY_BASE_SECONDS", "1")),
+        app.state.limiter = RateLimiter(
+            reads=int(os.getenv("READS_PER_MINUTE", "600")),
+            writes=int(os.getenv("WRITES_PER_MINUTE", "60")),
         )
+        app.state.push_verifier = None
+        if topic := os.getenv("PUBSUB_TOPIC"):
+            app.state.push_verifier = push.PushVerifier(
+                os.environ["PUSH_AUDIENCE"], os.environ["PUSH_SERVICE_ACCOUNT"]
+            )
+            app.state.broker = PubSubBroker(topic)
+        else:
+            app.state.broker = LocalBroker(
+                app.state.pipeline.handle,
+                app.state.pipeline.dead_letter,
+                base_delay=float(os.getenv("RETRY_BASE_SECONDS", "1")),
+            )
         yield
         app.state.broker.close()
 
 
 app = FastAPI(title="Client File Onboarding", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+app.include_router(push.router)
 
 # Each visitor works in a workspace named by a random id that only their browser knows.
 Workspace = Annotated[UUID, Header(alias="X-Workspace")]
@@ -73,6 +94,19 @@ class Choice(BaseModel):
 
 class Approval(BaseModel):
     columns: list[Choice] = Field(max_length=200)
+
+
+@app.middleware("http")
+async def limit_requests(request: Request, call_next):
+    if request.url.path.startswith("/api/"):
+        kind = "read" if request.method in ("GET", "HEAD") else "write"
+        if not request.app.state.limiter.allow(visitor_address(request), kind):
+            return JSONResponse(
+                {"detail": "Too many requests. Wait a minute and try again."},
+                status_code=429,
+                headers={"Retry-After": str(WINDOW_SECONDS)},
+            )
+    return await call_next(request)
 
 
 @app.exception_handler(Rejected)

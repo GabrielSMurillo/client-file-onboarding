@@ -8,7 +8,7 @@ file to one member schema, asks a person only about the columns that are unclear
 ```mermaid
 flowchart LR
     A[Client file] --> B[Store<br/>SHA-256 per client]
-    B --> Q[Broker<br/>at least once]
+    B --> Q[Pub/Sub<br/>at least once]
     Q --> C[Profile and map columns]
     C -- unclear or first file --> D[Person reviews]
     C -- layout already approved --> E
@@ -17,7 +17,7 @@ flowchart LR
     D --> E[Load in one transaction]
     E --> F[(Members)]
     E --> G[(Quarantined rows)]
-    E -- 4 failed attempts --> H[Dead letter]
+    E -- 5 failed attempts --> H[Dead letter]
     H -- replay --> E
 ```
 
@@ -75,7 +75,24 @@ on a real client's files. CI fails if any column is accepted but wrong.
 - **The model is optional and cannot approve anything.** With `GEMINI_API_KEY` set, Gemini suggests targets for columns
   under review. It receives headers and value statistics, never cell values. If it fails, the rule suggestions stay.
 
-## Demo container
+## Deployment
+
+The public demo runs on Cloud Run with a hosted Postgres. [`infra/`](infra) describes all of it in Terraform.
+
+- **The queue is Pub/Sub.** The app publishes a file id, and Pub/Sub calls the app back until it answers with success. After
+  five failures the message goes to a dead-letter topic, which sets the file aside for a person to replay. Every attempt
+  shows in the file's event log.
+- **The push endpoints check who is calling.** They accept only a token signed by Google, for this service and from one
+  service account.
+- **Each identity has only what it needs.** The app can publish to one topic and read one secret. Deploys use a
+  short-lived token that Google issues only to [the deploy workflow](.github/workflows/deploy.yml) on `main`, so there is no
+  stored key.
+- **Abuse limits.** 60 changes and 600 reads per minute per visitor, 40 files per workspace, 50 events per file, and one
+  instance at most. Files are deleted after a day, or sooner if the demo holds more than 5,000.
+
+Without `PUBSUB_TOPIC`, the same interface uses an in-process queue, so tests and local runs need no cloud account.
+
+### Run it in one container
 
 ```bash
 docker build -t client-file-onboarding .
@@ -83,20 +100,13 @@ docker run --rm -p 8080:8080 client-file-onboarding    # http://localhost:8080
 uv run python deploy/smoke.py http://localhost:8080    # in another terminal
 ```
 
-The image holds the app and a throwaway Postgres, so the public demo needs no paid database. This is a demo setup, not a
-production one:
-
-- **Data does not survive a restart.** Durability is off on purpose, because every record is synthetic.
-- **One instance at most.** The database and the queue live inside it. If either process stops, the container stops too.
-- **CPU stays on between requests**, because retries run there. [`deploy/service.yaml`](deploy/service.yaml) has the Cloud
-  Run settings.
-
-CI builds the image and runs the smoke test on every change: a review, a failed attempt, a load and a second delivery.
+This image adds a throwaway Postgres and uses the in-process queue. Its data does not survive a restart. CI builds it and
+walks one file through it on every change.
 
 ## Limits
 
-- The broker runs in memory, so queued messages are lost on restart. A production deployment needs a durable queue behind
-  the same `publish` interface.
+- Pub/Sub counts attempts approximately, so a file can get a few more than five before it is set aside.
+- The rate limit lives in memory. It is exact only because the service runs one instance.
 - Gemini suggestions are tested against a fake server only. Their accuracy has not been measured;
   `uv run python -m evals.run --model` does that with a key.
 - If two files describe the same member, the last one loaded wins, even if it is older.

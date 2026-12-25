@@ -464,14 +464,14 @@ function tourStep() {
   if (!status(feb)) return [3, 'A month later, the client changes its format', 'January is loaded and its bad rows were held back. In February, one column has a new name and another is new.', 'Receive February', receive('a-february')];
   if (status(feb) === 'needs_review') return review(feb, 4, 'It asks only about what changed', 'The other columns were approved in January, so there are just two decisions left.');
   if (!status(mar)) return [5, 'March arrives in the same format', 'The system has learned this client. Watch what happens without anyone touching it.', 'Receive March', receive('a-march')];
-  if (!status(spanish)) return [6, 'Now something breaks', 'March loaded alone. Next, a file in Spanish arrives while the database is failing.', 'Receive a file during a failure', receive('b', 4)];
+  if (!status(spanish)) return [6, 'Now something breaks', 'March loaded alone. Next, a file in Spanish arrives while the database is failing.', 'Receive a file during a failure', receive('b', 5)];
   if (status(spanish) === 'needs_review') return review(spanish, 7, 'Approve it, and watch it fail', 'It understood the Spanish columns. The database will fail halfway through the load.');
   if (busy.includes(status(spanish))) {
     return view === 'engineering'
       ? [8, 'It retries on its own', 'Each failed attempt is undone completely, then tried again after a longer wait.']
       : [8, 'It retries on its own', 'Each failed attempt is undone completely, then tried again after a longer wait.', 'Watch the retries', open(spanish, 'engineering')];
   }
-  if (status(spanish) === 'dead_letter') return [9, 'Nothing was half-loaded', 'After four attempts the file was set aside, intact. Once the database is fixed, one click loads it.', 'Fix it and replay', async () => {
+  if (status(spanish) === 'dead_letter') return [9, 'Nothing was half-loaded', 'After five attempts the file was set aside, intact. Once the database is fixed, one click loads it.', 'Fix it and replay', async () => {
       await open(spanish, 'engineering')();
       await api(`/api/files/${selected}/replay`, {});
       await new Promise((done) => setTimeout(done, 300));
