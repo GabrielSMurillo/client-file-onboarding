@@ -42,7 +42,8 @@ jobs:
         run: |
           image="$REGION-docker.pkg.dev/$PROJECT/$SERVICE/app:$GITHUB_SHA"
           gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
-          docker build --target app --tag "$image" .
+          # One manifest per image, so the clean-up policy counts images and not their parts.
+          docker build --provenance=false --target app --tag "$image" .
           docker push "$image"
           echo "IMAGE=$(docker inspect --format '{{index .RepoDigests 0}}' "$image")" >> "$GITHUB_ENV"
       - name: Deploy
