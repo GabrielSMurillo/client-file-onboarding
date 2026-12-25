@@ -58,3 +58,11 @@ def test_the_oldest_files_and_their_approvals_go_first(visitor, other_visitor, m
     assert len(other_visitor.get("/api/files").json()["files"]) == 1
     # Without the old approvals, the first file waits for a person again.
     visitor.wait(visitor.send("a-january"), "needs_review")
+
+
+def test_browsers_revalidate_the_page_after_a_deploy(app_client):
+    for path in ("/", "/static/app.js", "/static/style.css"):
+        response = app_client.get(path)
+        assert response.headers["cache-control"] == "no-cache"
+        unchanged = app_client.get(path, headers={"If-None-Match": response.headers["etag"]})
+        assert path == "/" or unchanged.status_code == 304

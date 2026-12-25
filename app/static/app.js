@@ -460,13 +460,19 @@ function tourStep() {
   const busy = ['received', 'approved'];
 
   if (!status(jan)) return [1, 'A new client sends its member list', 'Every client names its columns differently. Someone usually has to fix the file by hand.', 'Receive the file', receive('a-january')];
+  if (status(jan) === 'received') return [1, 'Reading the first file', 'The system is working out what each column means.'];
   if (status(jan) === 'needs_review') return review(jan, 2, 'A person confirms the first file', 'The system worked out what each column means, but nothing loads until operations agrees.');
+  if (status(jan) === 'approved') return [2, 'Loading January', 'Good rows load together. Rows with errors are held back.'];
   if (!status(feb)) return [3, 'A month later, the client changes its format', 'January is loaded and its bad rows were held back. In February, one column has a new name and another is new.', 'Receive February', receive('a-february')];
+  if (status(feb) === 'received') return [3, 'Reading February', 'It compares the new layout with the one approved in January.'];
   if (status(feb) === 'needs_review') return review(feb, 4, 'It asks only about what changed', 'The other columns were approved in January, so there are just two decisions left.');
+  if (status(feb) === 'approved') return [4, 'Loading February', 'Your decisions are saved for the next file from this client.'];
   if (!status(mar)) return [5, 'March arrives in the same format', 'The system has learned this client. Watch what happens without anyone touching it.', 'Receive March', receive('a-march')];
+  if (busy.includes(status(mar))) return [5, 'March is loading alone', 'Every column was already approved, so nobody has to review it.'];
   if (!status(spanish)) return [6, 'Now something breaks', 'March loaded alone. Next, a file in Spanish arrives while the database is failing.', 'Receive a file during a failure', receive('b', 5)];
+  if (status(spanish) === 'received') return [6, 'Reading the Spanish file', 'The headers are new, but the values help to recognize them.'];
   if (status(spanish) === 'needs_review') return review(spanish, 7, 'Approve it, and watch it fail', 'It understood the Spanish columns. The database will fail halfway through the load.');
-  if (busy.includes(status(spanish))) {
+  if (status(spanish) === 'approved') {
     return view === 'engineering'
       ? [8, 'It retries on its own', 'Each failed attempt is undone completely, then tried again after a longer wait.']
       : [8, 'It retries on its own', 'Each failed attempt is undone completely, then tried again after a longer wait.', 'Watch the retries', open(spanish, 'engineering')];

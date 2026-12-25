@@ -106,7 +106,11 @@ async def limit_requests(request: Request, call_next):
                 status_code=429,
                 headers={"Retry-After": str(WINDOW_SECONDS)},
             )
-    return await call_next(request)
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        # Browsers must ask before reusing a file, or a deploy mixes old and new page code.
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 
 @app.exception_handler(Rejected)
