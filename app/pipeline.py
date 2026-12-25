@@ -17,6 +17,8 @@ from app import mapping, model
 MAX_BYTES = 1_000_000
 MAX_ROWS = 5_000
 MAX_FILES = 40
+MAX_STORED_FILES = 5_000  # Across all visitors, to stay inside a small database.
+MAX_EVENTS = 50  # Per file. Only repeated deliveries and duplicates can reach it.
 
 
 class Rejected(Exception):
@@ -46,6 +48,18 @@ def _event(db: Connection, file_id, kind: str, detail: str = "") -> None:
     )
 
 
+def _repeatable_event(db: Connection, file_id, kind: str, detail: str) -> None:
+    """Record an event that a visitor can cause without end, up to a limit."""
+    if _count_events(db, file_id) < MAX_EVENTS:
+        _event(db, file_id, kind, detail)
+
+
+def _count_events(db: Connection, file_id) -> int:
+    return db.execute("SELECT count(*) AS n FROM events WHERE file_id = %s", (file_id,)).fetchone()[
+        "n"
+    ]
+
+
 class Pipeline:
     def __init__(self, pool: ConnectionPool):
         self.pool = pool
@@ -59,7 +73,7 @@ class Pipeline:
         parse(content)
         digest = hashlib.sha256(content.encode()).hexdigest()
         with self.pool.connection() as db:
-            db.execute("DELETE FROM files WHERE created_at < now() - interval '1 day'")
+            self._clean_up(db)
             count = db.execute(
                 "SELECT count(*) AS n FROM files WHERE workspace = %s", (workspace,)
             ).fetchone()["n"]
@@ -78,9 +92,24 @@ class Pipeline:
                 "SELECT id, status FROM files WHERE workspace=%s AND client=%s AND sha256=%s",
                 (workspace, client, digest),
             ).fetchone()
-            _event(db, row["id"], "duplicate_ignored", "Same content as this file; nothing loaded.")
+            _repeatable_event(
+                db, row["id"], "duplicate_ignored", "Same content as this file; nothing loaded."
+            )
             # Publish again if an earlier request stored the file but failed to publish it.
             return str(row["id"]), row["status"] in ("received", "approved")
+
+    def _clean_up(self, db: Connection) -> None:
+        """Drop files after a day, or sooner when the demo holds too many."""
+        db.execute(
+            """DELETE FROM files WHERE created_at < now() - interval '1 day' OR id IN (
+                SELECT id FROM files ORDER BY created_at DESC OFFSET %s)""",
+            (MAX_STORED_FILES,),
+        )
+        # A returning visitor starts the tour again, so old approvals must not answer for them.
+        db.execute(
+            """DELETE FROM client_columns c WHERE NOT EXISTS (
+                SELECT 1 FROM files f WHERE f.workspace = c.workspace)"""
+        )
 
     def handle(self, file_id: str, attempt: int) -> None:
         """Process one delivery. Duplicates find the work done and return."""
@@ -89,7 +118,9 @@ class Pipeline:
             if file and file["status"] == "received":
                 self._propose(db, file)
             elif file and file["status"] == "loaded":
-                _event(db, file_id, "redelivery_ignored", "Already loaded. Nothing changed.")
+                _repeatable_event(
+                    db, file_id, "redelivery_ignored", "Already loaded. Nothing changed."
+                )
         try:
             with self.pool.connection() as db:
                 file = self._lock(db, file_id)
@@ -210,10 +241,13 @@ class Pipeline:
         )
         _event(db, file["id"], "loaded", f"{len(good)} rows loaded, {len(bad)} quarantined.")
 
-    def dead_letter(self, file_id: str, error: str) -> None:
+    def dead_letter(self, file_id: str, error: str | None = None) -> None:
+        """Set a file aside. Pub/Sub does not send the error, so the event log supplies it."""
         with self.pool.connection() as db:
             row = db.execute(
-                """UPDATE files SET status = 'dead_letter', error = %s
+                """UPDATE files SET status = 'dead_letter', error = coalesce(%s, (
+                    SELECT detail FROM events WHERE file_id = files.id AND kind = 'attempt_failed'
+                    ORDER BY id DESC LIMIT 1), 'Delivery failed.')
                 WHERE id = %s AND status IN ('received', 'approved') RETURNING id""",
                 (error, file_id),
             ).fetchone()
@@ -261,6 +295,9 @@ class Pipeline:
     def check_loaded(self, workspace: str, file_id: str) -> None:
         if self.detail(workspace, file_id)["status"] != "loaded":
             raise Rejected("Only a loaded file can be delivered again.")
+        with self.pool.connection() as db:
+            if _count_events(db, file_id) >= MAX_EVENTS:
+                raise Rejected("This file has reached the demo's limit of repeated deliveries.")
 
     def detail(self, workspace: str, file_id: str) -> dict:
         with self.pool.connection() as db:

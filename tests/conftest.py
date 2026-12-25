@@ -27,7 +27,9 @@ def database_url():
 def app_client(database_url):
     os.environ["DATABASE_URL"] = database_url
     os.environ["RETRY_BASE_SECONDS"] = "0.01"
-    os.environ.pop("GEMINI_API_KEY", None)
+    os.environ["READS_PER_MINUTE"] = os.environ["WRITES_PER_MINUTE"] = "1000000"
+    for name in ("GEMINI_API_KEY", "PUBSUB_TOPIC"):
+        os.environ.pop(name, None)
     from app.main import app
 
     with TestClient(app) as client:
@@ -82,3 +84,19 @@ def visitor(app_client):
 @pytest.fixture
 def other_visitor(app_client):
     return Visitor(app_client)
+
+
+@pytest.fixture
+def swap_state(app_client):
+    """Replace parts of the app for one test. monkeypatch deletes them instead of restoring."""
+    from app.main import app
+
+    before = {}
+
+    def swap(name, value):
+        before.setdefault(name, getattr(app.state, name))
+        setattr(app.state, name, value)
+
+    yield swap
+    for name, value in before.items():
+        setattr(app.state, name, value)

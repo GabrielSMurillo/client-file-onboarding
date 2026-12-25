@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from app.broker import MAX_ATTEMPTS
 from app.main import app
 
 
@@ -69,9 +70,9 @@ def test_failure_midway_rolls_back_and_a_retry_recovers(visitor):
 
 
 def test_dead_letter_leaves_no_rows_and_can_be_replayed(visitor):
-    file_id = load_january(visitor, fail_times=4)
+    file_id = load_january(visitor, fail_times=MAX_ATTEMPTS)
     file = visitor.wait(file_id, "dead_letter")
-    assert kinds(file).count("attempt_failed") == 4
+    assert kinds(file).count("attempt_failed") == MAX_ATTEMPTS
     assert visitor.members() == 0
 
     assert visitor.post(f"/api/files/{file_id}/replay").status_code == 202

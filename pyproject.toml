@@ -5,9 +5,12 @@ description = "Event-driven onboarding of messy client files, with reviewed colu
 requires-python = ">=3.12,<3.13"
 license = "MIT"
 dependencies = [
+    "cachecontrol>=0.15.0",
     "fastapi",
+    "google-auth>=2.63.7",
     "httpx",
     "psycopg[binary,pool]",
+    "requests>=2.34.2",
     "uvicorn",
 ]
 

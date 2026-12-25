@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS files (
     UNIQUE (workspace, client, sha256)
 );
 
+CREATE INDEX IF NOT EXISTS files_created ON files (created_at);
+
 CREATE TABLE IF NOT EXISTS events (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     file_id uuid NOT NULL REFERENCES files ON DELETE CASCADE,
