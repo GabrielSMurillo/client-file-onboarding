@@ -3,7 +3,10 @@
 Clients send the same data in different shapes: other headers, other languages, other date orders. This project maps each
 file to one member schema, asks a person only about the columns that are unclear, and loads every file once or not at all.
 
-**[Open the live demo](https://client-file-onboarding-73e3x5mexq-uc.a.run.app)**. It runs on Cloud Run and starts empty after a quiet period.
+**[Open the live demo](https://client-file-onboarding-73e3x5mexq-uc.a.run.app)**. It starts with
+a guided tour. Your files stay private to your browser and are deleted after a day.
+
+[![A file that failed five times and was set aside, with its event log](docs/live-demo.webp)](https://client-file-onboarding-73e3x5mexq-uc.a.run.app/#engineering)
 
 > **All data is synthetic.** The demo has no upload and no free text, so nobody can send it real records.
 
